@@ -51,6 +51,10 @@ spec:
                 secretKeyRef:
                   name: {{ include "buzz.chartSecretName" . }}
                   key: BUZZ_S3_SECRET_KEY
+            # OpenShift's restricted SCC runs the job with an arbitrary UID
+            # whose home can be /. Keep mc's writable config under /tmp.
+            - name: MC_CONFIG_DIR
+              value: /tmp/.mc
           command: ["/bin/sh", "-c"]
           args:
             - |

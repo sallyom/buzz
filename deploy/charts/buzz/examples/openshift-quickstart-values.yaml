@@ -1,0 +1,150 @@
+# OpenShift evaluation profile for a single-community Buzz relay.
+#
+# Use with the command documented in ../README.md. Supply the relay image,
+# relay owner public key, and public relay URL at install time. If the cluster
+# has no default storage class, also set the PostgreSQL, Redis, MinIO, and Git
+# storage classes. The profile uses an OpenShift edge-terminated Route and
+# leaves UID/GID selection to the namespace's restricted SCC. Bundled storage
+# services remain eval-only.
+quickstart: true
+
+postgresql:
+  enabled: true
+  podSecurityContext:
+    fsGroup: null
+  containerSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+
+redis:
+  enabled: true
+  podSecurityContext:
+    fsGroup: null
+  containerSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+
+minio:
+  enabled: true
+
+relay:
+  # The Git PVC is ReadWriteOnce. Replace the single relay pod rather than
+  # briefly running two pods that may be scheduled to different nodes.
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+  # Every person and Claw needs an explicit relay membership. This avoids
+  # granting an agent access merely because its owner is a member.
+  requireRelayMembership: true
+  requireMediaGetAuth: true
+  allowNipOaAuth: false
+  securityContext:
+    runAsUser: null
+    runAsGroup: null
+    fsGroup: null
+
+extraManifests:
+  - apiVersion: route.openshift.io/v1
+    kind: Route
+    metadata:
+      name: buzz
+    spec:
+      host: '{{ include "buzz.relayHost" . }}'
+      to:
+        kind: Service
+        name: '{{ include "buzz.fullname" . }}'
+      port:
+        targetPort: app
+      tls:
+        termination: edge
+        insecureEdgeTerminationPolicy: Redirect
+  # Only the OpenShift router may reach the public relay Service. Clients and
+  # in-cluster agents use the TLS Route, where Buzz's NIP-42 membership check
+  # is the application-level access control.
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: buzz-relay-ingress
+    spec:
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: buzz
+          app.kubernetes.io/instance: buzz
+          app.kubernetes.io/component: relay
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  network.openshift.io/policy-group: ingress
+          ports:
+            - protocol: TCP
+              port: 3000
+  # Only the relay may reach the backing data services. The MinIO initializer
+  # also needs its API port while Helm creates the media bucket.
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: buzz-postgresql-ingress
+    spec:
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: postgresql
+          app.kubernetes.io/instance: buzz
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: buzz
+                  app.kubernetes.io/instance: buzz
+                  app.kubernetes.io/component: relay
+          ports:
+            - protocol: TCP
+              port: 5432
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: buzz-redis-ingress
+    spec:
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: redis
+          app.kubernetes.io/instance: buzz
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: buzz
+                  app.kubernetes.io/instance: buzz
+                  app.kubernetes.io/component: relay
+          ports:
+            - protocol: TCP
+              port: 6379
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: buzz-minio-ingress
+    spec:
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: buzz
+          app.kubernetes.io/instance: buzz
+          app.kubernetes.io/component: minio
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: buzz
+                  app.kubernetes.io/instance: buzz
+                  app.kubernetes.io/component: relay
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: buzz
+                  app.kubernetes.io/instance: buzz
+                  app.kubernetes.io/component: minio-init
+          ports:
+            - protocol: TCP
+              port: 9000

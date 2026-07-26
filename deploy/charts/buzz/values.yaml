@@ -25,6 +25,7 @@ quickstart: false
 image:
   repository: ghcr.io/block/buzz
   tag: ""                        # empty → .Chart.AppVersion
+  digest: ""                     # optional immutable digest; overrides tag
   pullPolicy: IfNotPresent
   pullSecrets: []
 
@@ -105,6 +106,9 @@ relay:
   maxConnections: 10000
   maxConcurrentHandlers: 1024
   sendBuffer: 1000
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
   requireAuthToken: true
   requireRelayMembership: true
   # Authenticated media reads: relay GET/HEAD /media/* requires Blossom
@@ -355,6 +359,7 @@ minio:
   mcImage: minio/mc:RELEASE.2025-08-13T08-35-41Z
   persistence:
     enabled: true
+    storageClass: ""
     size: 10Gi
 
 # ── Git server config ────────────────────────────────────────────────────────

@@ -29,6 +29,44 @@ intent marker surfaced in NOTES.txt; the bundled services are opted in via the
 four `*.enabled` flags above (see `ci/quickstart-values.yaml` for the exact set
 CI installs). Eval-only: every bundled service is a single replica with no HA.
 
+## OpenShift quickstart (evaluation only)
+
+[`examples/openshift-quickstart-values.yaml`](examples/openshift-quickstart-values.yaml)
+is a reusable profile for an OpenShift project. It lets the restricted SCC
+choose pod UID/GID values, creates an edge-terminated OpenShift Route, requires
+relay membership, and restricts ingress to the relay and its bundled data
+services. It still uses eval-only single-replica storage; do not use it as a
+production workspace.
+
+```sh
+export BUZZ_NAMESPACE=buzz
+export BUZZ_RELAY_HOST="buzz-${BUZZ_NAMESPACE}.apps.<cluster-domain>"
+export BUZZ_IMAGE='quay.io/<your-org>/buzz'
+export BUZZ_IMAGE_DIGEST='sha256:<image-digest>'
+export BUZZ_OWNER_PUBKEY='<64-char-hex-pubkey>'
+
+oc new-project "$BUZZ_NAMESPACE"
+helm dependency build deploy/charts/buzz
+helm upgrade --install buzz deploy/charts/buzz \
+  --namespace "$BUZZ_NAMESPACE" \
+  --values deploy/charts/buzz/examples/openshift-quickstart-values.yaml \
+  --set-string relayUrl="wss://${BUZZ_RELAY_HOST}" \
+  --set-string image.repository="$BUZZ_IMAGE" \
+  --set-string image.digest="$BUZZ_IMAGE_DIGEST" \
+  --set-string ownerPubkey="$BUZZ_OWNER_PUBKEY"
+```
+
+The value of `relayUrl` must be the public `wss://` hostname used by the Route;
+the profile derives the Route host from it. The image must be built for the
+cluster architecture. If the cluster has no default storage class, set one for
+the PostgreSQL, Redis, MinIO, and Git PVCs before installing. After the release
+is ready, verify the route, relay, and bundled services with:
+
+```sh
+oc -n "$BUZZ_NAMESPACE" get route,pods,pvc
+oc -n "$BUZZ_NAMESPACE" rollout status deployment/buzz
+```
+
 ## Production (GitOps)
 
 The chart is designed for ArgoCD and Flux. Both render charts with `helm template`, in which mode Helm's `lookup` function returns empty — any chart-side `randAlphaNum` call would regenerate secrets on every sync. The chart-managed Secret path is **only** safe for `helm install` / `helm upgrade`.
